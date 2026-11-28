@@ -1,4 +1,4 @@
-﻿from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import FastAPI, Depends, Query, HTTPException, Header
@@ -111,7 +111,8 @@ def get_accessible_lead(
 
     if current_user["role"] != "admin":
         query = query.filter(
-            LeadDB.user_id == current_user["id"]
+            LeadDB.user_id == current_user["id"],
+            LeadDB.deletion_requested_at.is_(None)
         )
 
     lead = query.first()
@@ -263,8 +264,9 @@ def get_leads(
 
     if current_user["role"] != "admin":
         query = query.filter(
-        LeadDB.user_id == current_user["id"]
-    )
+            LeadDB.user_id == current_user["id"],
+            LeadDB.deletion_requested_at.is_(None)
+        )
 
     if created_from and created_to and created_from > created_to:
         raise HTTPException(
@@ -457,6 +459,20 @@ def create_lead_note(
     }
 
 
+def permanently_delete_lead(db: Session, lead: LeadDB):
+    """Trwale usuwa klienta wraz z notatkami i histori?."""
+
+    db.query(LeadNoteDB).filter(
+        LeadNoteDB.lead_id == lead.id
+    ).delete()
+
+    db.query(LeadHistoryDB).filter(
+        LeadHistoryDB.lead_id == lead.id
+    ).delete()
+
+    db.delete(lead)
+
+
 @app.delete("/leads/{lead_id}")
 def delete_lead(
     lead_id: int,
@@ -465,18 +481,97 @@ def delete_lead(
 ):
     lead = get_accessible_lead(db, lead_id, current_user)
 
-    db.query(LeadNoteDB).filter(
-        LeadNoteDB.lead_id == lead_id
-    ).delete()
+    if current_user["role"] == "admin":
+        permanently_delete_lead(db, lead)
+        db.commit()
+        return {"message": "Lead został usunięty"}
 
-    db.query(LeadHistoryDB).filter(
-        LeadHistoryDB.lead_id == lead_id
-    ).delete()
+    if lead.deletion_requested_at is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="Klient oczekuje ju? na zatwierdzenie usuni?cia"
+        )
 
-    db.delete(lead)
+    lead.deletion_requested_at = datetime.now(timezone.utc)
+
+    add_history(
+        db,
+        lead.id,
+        "deletion_requested",
+        "U?ytkownik zg?osi? klienta do usuni?cia"
+    )
+
     db.commit()
 
-    return {"message": "Lead został usunięty"}
+    return {
+        "message": "Zg?oszenie usuni?cia klienta zosta?o przekazane administratorowi"
+    }
+
+
+@app.get("/admin/deletion-requests")
+def get_deletion_requests(
+    current_user: dict = Depends(require_role("admin")),
+    db: Session = Depends(get_db)
+):
+    return db.query(LeadDB).filter(
+        LeadDB.deletion_requested_at.is_not(None)
+    ).order_by(
+        LeadDB.deletion_requested_at.asc()
+    ).all()
+
+
+@app.post("/admin/deletion-requests/{lead_id}/approve")
+def approve_deletion_request(
+    lead_id: int,
+    current_user: dict = Depends(require_role("admin")),
+    db: Session = Depends(get_db)
+):
+    lead = db.query(LeadDB).filter(
+        LeadDB.id == lead_id,
+        LeadDB.deletion_requested_at.is_not(None)
+    ).first()
+
+    if not lead:
+        raise HTTPException(
+            status_code=404,
+            detail="Nie znaleziono oczekuj?cego zg?oszenia"
+        )
+
+    permanently_delete_lead(db, lead)
+    db.commit()
+
+    return {"message": "Zg?oszenie zatwierdzone. Klient zosta? trwale usuni?ty"}
+
+
+@app.post("/admin/deletion-requests/{lead_id}/reject")
+def reject_deletion_request(
+    lead_id: int,
+    current_user: dict = Depends(require_role("admin")),
+    db: Session = Depends(get_db)
+):
+    lead = db.query(LeadDB).filter(
+        LeadDB.id == lead_id,
+        LeadDB.deletion_requested_at.is_not(None)
+    ).first()
+
+    if not lead:
+        raise HTTPException(
+            status_code=404,
+            detail="Nie znaleziono oczekuj?cego zg?oszenia"
+        )
+
+    lead.deletion_requested_at = None
+
+    add_history(
+        db,
+        lead.id,
+        "deletion_rejected",
+        "Administrator odrzuci? zg?oszenie usuni?cia klienta"
+    )
+
+    db.commit()
+
+    return {"message": "Zg?oszenie odrzucone. Klient zosta? przywr?cony"}
 
 
 @app.put("/leads/{lead_id}")

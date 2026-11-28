@@ -16,13 +16,7 @@ class LeadDB(Base):
     __tablename__ = "leads"
 
     id = Column(Integer, primary_key=True, index=True)
-
-    user_id = Column(
-        Integer,
-        ForeignKey("users.id"),
-        nullable=False
-    )
-
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     created_at = Column(
         DateTime,
         default=lambda: datetime.now(timezone.utc),
@@ -38,6 +32,14 @@ class LeadDB(Base):
     lead_level = Column(String(20), nullable=False, default="low")
     status = Column(String(20), nullable=False, default="new")
 
+    # Data zgłoszenia klienta do usunięcia.
+    # Pusta wartość oznacza brak zgłoszenia.
+    deletion_requested_at = Column(
+        DateTime(timezone=True),
+        nullable=True,
+        default=None
+    )
+
 
 class LeadNoteDB(Base):
     __tablename__ = "lead_notes"
@@ -45,7 +47,6 @@ class LeadNoteDB(Base):
     id = Column(Integer, primary_key=True, index=True)
     lead_id = Column(Integer, nullable=False)
     content = Column(Text, nullable=False)
-
     created_at = Column(
         DateTime,
         default=lambda: datetime.now(timezone.utc),
@@ -60,7 +61,6 @@ class LeadHistoryDB(Base):
     lead_id = Column(Integer, nullable=False)
     action = Column(String(100), nullable=False)
     details = Column(Text, nullable=True)
-
     created_at = Column(
         DateTime,
         default=lambda: datetime.now(timezone.utc),

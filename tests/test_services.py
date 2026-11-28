@@ -1290,3 +1290,98 @@ def test_role_change_is_applied_to_existing_token(client, db, auth_headers):
 
     assert response.status_code == 200
     assert len(response.json()) == 2
+
+# TESTY ZG?OSZE? USUNI?CIA KLIENT?W
+
+# ============================================================
+# TESTY ZG?OSZE? USUNI?CIA KLIENT?W
+# ============================================================
+
+def test_user_can_request_deletion_of_own_lead(client):
+    headers = make_headers("testuser", "user", 2)
+    create_response = create_lead(
+        client, headers, "Klient do usuni?cia", "usunac@example.com"
+    )
+    assert create_response.status_code == 200
+
+    lead_id = get_lead_id(client, headers, "usunac@example.com")
+    response = client.delete(f"/leads/{lead_id}", headers=headers)
+
+    assert response.status_code == 200
+    assert "zg?oszenie" in response.json()["message"].lower()
+
+
+def test_deletion_request_hides_lead_from_user_and_shows_it_to_admin(
+    client, auth_headers
+):
+    user_headers = make_headers("testuser", "user", 2)
+    create_response = create_lead(
+        client, user_headers, "Klient oczekuj?cy", "oczekuje@example.com"
+    )
+    assert create_response.status_code == 200
+
+    lead_id = get_lead_id(client, user_headers, "oczekuje@example.com")
+    delete_response = client.delete(
+        f"/leads/{lead_id}", headers=user_headers
+    )
+    assert delete_response.status_code == 200
+
+    user_leads = client.get("/leads", headers=user_headers)
+    assert user_leads.status_code == 200
+    assert all(lead["id"] != lead_id for lead in user_leads.json())
+
+    admin_requests = client.get(
+        "/admin/deletion-requests", headers=auth_headers
+    )
+    assert admin_requests.status_code == 200
+    assert any(lead["id"] == lead_id for lead in admin_requests.json())
+
+
+def test_admin_can_approve_deletion_request(client, auth_headers):
+    user_headers = make_headers("testuser", "user", 2)
+    create_response = create_lead(
+        client, user_headers, "Klient do zatwierdzenia", "zatwierdz@example.com"
+    )
+    assert create_response.status_code == 200
+
+    lead_id = get_lead_id(client, user_headers, "zatwierdz@example.com")
+    request_response = client.delete(
+        f"/leads/{lead_id}", headers=user_headers
+    )
+    assert request_response.status_code == 200
+
+    approval = client.post(
+        f"/admin/deletion-requests/{lead_id}/approve",
+        headers=auth_headers
+    )
+    assert approval.status_code == 200
+
+    lead_response = client.get(
+        f"/leads/{lead_id}", headers=auth_headers
+    )
+    assert lead_response.status_code == 404
+
+
+def test_admin_can_reject_deletion_request(client, auth_headers):
+    user_headers = make_headers("testuser", "user", 2)
+    create_response = create_lead(
+        client, user_headers, "Klient po odrzuceniu", "odrzuc@example.com"
+    )
+    assert create_response.status_code == 200
+
+    lead_id = get_lead_id(client, user_headers, "odrzuc@example.com")
+    request_response = client.delete(
+        f"/leads/{lead_id}", headers=user_headers
+    )
+    assert request_response.status_code == 200
+
+    rejection = client.post(
+        f"/admin/deletion-requests/{lead_id}/reject",
+        headers=auth_headers
+    )
+    assert rejection.status_code == 200
+
+    user_leads = client.get("/leads", headers=user_headers)
+    assert user_leads.status_code == 200
+    assert any(lead["id"] == lead_id for lead in user_leads.json())
+
