@@ -55,6 +55,10 @@ value,
   const [updatingLeadId, setUpdatingLeadId] = useState(null)
 
   const [expandedLeadId, setExpandedLeadId] = useState(null)
+  const [expandedDetailsLeadId, setExpandedDetailsLeadId] = useState(null)
+  const [leadDetails, setLeadDetails] = useState({})
+  const [leadHistory, setLeadHistory] = useState({})
+  const [detailsLoadingLeadId, setDetailsLoadingLeadId] = useState(null)
   const [notes, setNotes] = useState({})
   const [notesLoadingLeadId, setNotesLoadingLeadId] = useState(null)
   const [noteDrafts, setNoteDrafts] = useState({})
@@ -345,6 +349,68 @@ const exportToCSV = () => {
       setError(err.message || 'Wystąpił błąd podczas pobierania notatek.')
     } finally {
       setNotesLoadingLeadId(null)
+    }
+  }
+
+  async function handleToggleDetails(leadId) {
+    if (expandedDetailsLeadId === leadId) {
+      setExpandedDetailsLeadId(null)
+      return
+    }
+
+    setExpandedDetailsLeadId(leadId)
+
+    if (leadDetails[leadId] && leadHistory[leadId] !== undefined) {
+      return
+    }
+
+    const token = localStorage.getItem('access_token')
+
+    if (!token) {
+      navigate('/login', { replace: true })
+      return
+    }
+
+    setError('')
+    setDetailsLoadingLeadId(leadId)
+
+    try {
+      const headers = {
+        Authorization: `Bearer ${token}`,
+      }
+
+      const [leadResponse, historyResponse] = await Promise.all([
+        fetch(`${API_BASE_URL}/leads/${leadId}`, { headers }),
+        fetch(`${API_BASE_URL}/leads/${leadId}/history`, { headers }),
+      ])
+
+      if (leadResponse.status === 401 || historyResponse.status === 401) {
+        localStorage.removeItem('access_token')
+        localStorage.removeItem('username')
+        navigate('/login', { replace: true })
+        return
+      }
+
+      if (!leadResponse.ok || !historyResponse.ok) {
+        throw new Error('Nie udało się pobrać szczegółów klienta.')
+      }
+
+      const leadData = await leadResponse.json()
+      const historyData = await historyResponse.json()
+
+      setLeadDetails((current) => ({
+        ...current,
+        [leadId]: leadData,
+      }))
+
+      setLeadHistory((current) => ({
+        ...current,
+        [leadId]: historyData.history || [],
+      }))
+    } catch (err) {
+      setError(err.message || 'Wystąpił błąd podczas pobierania szczegółów klienta.')
+    } finally {
+      setDetailsLoadingLeadId(null)
     }
   }
 
@@ -804,6 +870,7 @@ const exportToCSV = () => {
                     <th>Kategoria</th>
                     <th>Priorytet</th>
                     <th>Status</th>
+                    <th>Szczegóły</th>
                     <th>Notatki</th>
                   </tr>
                 </thead>
@@ -842,6 +909,17 @@ const exportToCSV = () => {
                           <button
                             className="button button-login"
                             type="button"
+                            onClick={() => handleToggleDetails(lead.id)}
+                          >
+                            {expandedDetailsLeadId === lead.id
+                              ? 'Ukryj szczegóły'
+                              : 'Szczegóły'}
+                          </button>
+                        </td>
+                        <td>
+                          <button
+                            className="button button-login"
+                            type="button"
                             onClick={() => handleToggleNotes(lead.id)}
                           >
                             {expandedLeadId === lead.id
@@ -861,9 +939,74 @@ const exportToCSV = () => {
                         </td>
                       </tr>
 
+                      {expandedDetailsLeadId === lead.id && (
+                        <tr key={`details-${lead.id}`}>
+                          <td colSpan="7">
+                            <section className="lead-details-panel">
+                              <h3>Szczegóły klienta: {lead.name}</h3>
+
+                              {detailsLoadingLeadId === lead.id && (
+                                <p role="status">Ładowanie szczegółów...</p>
+                              )}
+
+                              {leadDetails[lead.id] && (
+                                <>
+                                  <div className="lead-details-grid">
+                                    <p><strong>Klient:</strong> {leadDetails[lead.id].name}</p>
+                                    <p><strong>E-mail:</strong> {leadDetails[lead.id].email}</p>
+                                    <p><strong>Data dodania:</strong>{' '}
+                                      {leadDetails[lead.id].created_at
+                                        ? new Date(leadDetails[lead.id].created_at).toLocaleString('pl-PL')
+                                        : 'Brak danych'}
+                                    </p>
+                                    <p><strong>Kategoria:</strong> {leadDetails[lead.id].category}</p>
+                                    <p><strong>Priorytet:</strong>{' '}
+                                      {leadDetails[lead.id].priority === 'high'
+                                        ? 'Wysoki'
+                                        : 'Normalny'}
+                                    </p>
+                                    <p><strong>Wynik klasyfikacji:</strong> {leadDetails[lead.id].score} pkt</p>
+                                    <p><strong>Poziom leada:</strong>{' '}
+                                      {{
+                                        low: 'Niski',
+                                        medium: '?redni',
+                                        high: 'Wysoki',
+                                      }[leadDetails[lead.id].lead_level] || 'Nieokre?lony'}
+                                    </p>
+                                    <p><strong>Status:</strong> {getStatusLabel(leadDetails[lead.id].status)}</p>
+                                  </div>
+
+                                  <h4>Treść zapytania</h4>
+                                  <p className="lead-details-message">
+                                    {leadDetails[lead.id].message?.replace(/&#xA;/gi, '\n')}
+                                  </p>
+                                </>
+                              )}
+
+                              <h4>Historia aktywności</h4>
+
+                              {leadHistory[lead.id]?.length === 0 && (
+                                <p>Brak zapisanej historii aktywności.</p>
+                              )}
+
+                              {leadHistory[lead.id]?.map((item) => (
+                                <article key={item.id} className="lead-history-item">
+                                  <strong>{item.details || item.action}</strong>
+                                  <small className="lead-history-date">
+                                    {item.created_at
+                                      ? new Date(item.created_at).toLocaleString('pl-PL')
+                                      : ''}
+                                  </small>
+                                </article>
+                              ))}
+                            </section>
+                          </td>
+                        </tr>
+                      )}
+
                       {expandedLeadId === lead.id && (
                         <tr key={`notes-${lead.id}`}>
-                          <td colSpan="6">
+                          <td colSpan="7">
                             <section aria-label={`Notatki klienta ${lead.name}`}>
                               <h3>Notatki: {lead.name}</h3>
 

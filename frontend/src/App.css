@@ -2212,3 +2212,38 @@ body:has(.app) #root {
     align-items: flex-start;
   }
 }
+
+
+/* Szczeg??y klienta ? historia aktywno?ci i tre?? zapytania */
+.lead-details-message {
+  padding: 14px 16px;
+  margin: 10px 0 22px;
+  background: #f7f9fc;
+  border: 1px solid #e5eaf1;
+  border-radius: 10px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.lead-history-item {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 13px 16px;
+  margin: 10px 0;
+  background: #ffffff;
+  border: 1px solid #e5eaf1;
+  border-left: 3px solid #4776c7;
+  border-radius: 9px;
+}
+
+.lead-history-item strong {
+  line-height: 1.5;
+  font-weight: 600;
+}
+
+.lead-history-item .lead-history-date {
+  color: #748094;
+  font-size: 0.82rem;
+}
