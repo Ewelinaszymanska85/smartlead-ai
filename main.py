@@ -1,7 +1,10 @@
 from datetime import date, datetime, timedelta, timezone
 from typing import Literal
 
-from fastapi import FastAPI, Depends, Query, HTTPException, Header
+from fastapi import FastAPI, Depends, Query, HTTPException, Header, Request
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from slowapi.util import get_remote_address
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
@@ -29,16 +32,30 @@ from app.jwt import create_access_token, get_current_user
 
 app = FastAPI()
 
+# Ograniczenie liczby pr?b logowania na podstawie adresu IP.
+def get_client_ip(request: Request) -> str:
+    """Pobiera adres IP u?ytkownika przekazany przez Render."""
+    forwarded_for = request.headers.get("x-forwarded-for")
+
+    if forwarded_for:
+        return forwarded_for.split(",")[0].strip()
+
+    return get_remote_address(request)
+
+
+limiter = Limiter(key_func=get_client_ip)
+app.state.limiter = limiter
+app.add_exception_handler(
+    RateLimitExceeded,
+    _rate_limit_exceeded_handler
+)
+
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://localhost:5174",
-    "http://127.0.0.1:5174",
-    "http://localhost:5175",
-    "http://127.0.0.1:5175",
+    "http://localhost:5176",
+    "http://127.0.0.1:5176",
     "https://smartlead-ai-frontend.onrender.com",
 ],
     allow_credentials=True,
@@ -172,7 +189,12 @@ def register_user(user: UserCreate, db: Session = Depends(get_db)):
 
 
 @app.post("/login")
-def login_user(user: UserLogin, db: Session = Depends(get_db)):
+@limiter.limit("5 per 5 minutes")
+def login_user(
+    request: Request,
+    user: UserLogin,
+    db: Session = Depends(get_db)
+):
     existing_user = db.query(UserDB).filter(
         UserDB.username == user.username
     ).first()
@@ -316,7 +338,8 @@ def get_stats(
     # Pozostali użytkownicy widzą wyłącznie własne.
     if current_user["role"] != "admin":
         query = query.filter(
-            LeadDB.user_id == current_user["id"]
+            LeadDB.user_id == current_user["id"],
+            LeadDB.deletion_requested_at.is_(None)
         )
 
     # Łączna liczba leadów.

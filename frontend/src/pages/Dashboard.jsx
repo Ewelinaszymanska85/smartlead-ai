@@ -239,6 +239,60 @@ const exportToCSV = () => {
     }
   }
 
+  async function handleRequestDeletion(leadId) {
+    const potwierdzenie = window.confirm(
+      'Czy na pewno chcesz zgłosić tego klienta do usunięcia? Zgłoszenie wymaga zatwierdzenia przez administratora.'
+    )
+
+    if (!potwierdzenie) return
+
+    const token = localStorage.getItem('access_token')
+
+    if (!token) {
+      navigate('/login', { replace: true })
+      return
+    }
+
+    setError('')
+    setSuccessMessage('')
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/leads/${leadId}`, {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      })
+
+      const data = await response.json().catch(() => ({}))
+
+      if (response.status === 401) {
+        localStorage.removeItem('access_token')
+        localStorage.removeItem('username')
+        localStorage.removeItem('role')
+        navigate('/login', { replace: true })
+        return
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          typeof data.detail === 'string'
+            ? data.detail
+            : 'Nie udało się zgłosić klienta do usunięcia.'
+        )
+      }
+
+      setLeads((currentLeads) =>
+        currentLeads.filter((lead) => lead.id !== leadId)
+      )
+      setSuccessMessage(
+        data.message || 'Zgłoszenie usunięcia klienta przekazano administratorowi.'
+      )
+    } catch (err) {
+      setError(err.message || 'Wystąpił błąd podczas zgłaszania usunięcia.')
+    }
+  }
+
   async function handleToggleNotes(leadId) {
     if (expandedLeadId === leadId) {
       setExpandedLeadId(null)
@@ -393,12 +447,12 @@ const exportToCSV = () => {
       }
 
       if (!response.ok) {
-        throw new Error(data.detail || 'Nie uda?o si? doda? klienta.')
+        throw new Error(data.detail || 'Nie udało się dodać klienta.')
       }
 
       setNewLead({ name: '', email: '', message: '' })
       setShowLeadForm(false)
-      setSuccessMessage(data.message || 'Klient zosta? dodany.')
+      setSuccessMessage(data.message || 'Klient został dodany.')
 
       const [statsResponse, leadsResponse] = await Promise.all([
         fetch(`${API_BASE_URL}/stats`, {
@@ -416,7 +470,7 @@ const exportToCSV = () => {
         setLeads(Array.isArray(leadsData) ? leadsData : leadsData.leads || [])
       }
     } catch (err) {
-      setError(err.message || 'Wyst?pi? b??d podczas dodawania klienta.')
+      setError(err.message || 'Wystąpił błąd podczas dodawania klienta.')
     } finally {
       setSavingLead(false)
     }
@@ -613,7 +667,7 @@ const exportToCSV = () => {
               <form className="lead-create-form" onSubmit={handleCreateLead}>
                 <h3>Dodaj nowego klienta</h3>
 
-                <label htmlFor="new-lead-name">Imi? i nazwisko</label>
+                <label htmlFor="new-lead-name">Imię i nazwisko</label>
                 <input
                   id="new-lead-name"
                   type="text"
@@ -638,7 +692,7 @@ const exportToCSV = () => {
                   placeholder="jan@example.com"
                 />
 
-                <label htmlFor="new-lead-message">Tre?? zapytania</label>
+                <label htmlFor="new-lead-message">Treść zapytania</label>
                 <textarea
                   id="new-lead-message"
                   value={newLead.message}
@@ -794,6 +848,16 @@ const exportToCSV = () => {
                               ? 'Ukryj notatki'
                               : 'Pokaż notatki'}
                           </button>
+
+                          {localStorage.getItem('role') === 'user' && (
+                            <button
+                              className="button button-login"
+                              type="button"
+                              onClick={() => handleRequestDeletion(lead.id)}
+                            >
+                              Zgłoś usunięcie
+                            </button>
+                          )}
                         </td>
                       </tr>
 

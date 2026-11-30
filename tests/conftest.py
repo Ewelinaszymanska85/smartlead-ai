@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.database import Base, get_db
 from app.user_models import UserDB
-from main import app
+from main import app, limiter
 from app.jwt import create_access_token
 
 
@@ -69,6 +69,9 @@ def client(db):
             pass
 
     app.dependency_overrides[get_db] = override_get_db
+
+    # Ka?dy test rozpoczyna z czystym licznikiem pr?b logowania.
+    limiter.reset()
 
     yield TestClient(app)
 

@@ -134,6 +134,8 @@ function App() {
                     <span className="preview-date">Ten miesiąc</span>
                   </div>
 
+                  <div className="preview-demo-label">PODGL&#260;D DEMONSTRACYJNY</div>
+
                   <div className="stat-grid">
                     <div className="stat-card">
                       <span>Wszyscy klienci</span>

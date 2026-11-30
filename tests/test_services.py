@@ -755,7 +755,20 @@ def test_user_stats_include_only_own_leads(client, auth_headers):
 
     user_headers = make_headers("testuser", "user", 2)
 
-    create_lead(client, user_headers, "Lead uĹĽytkownika", "user@example.com")
+    create_lead(client, user_headers, "Aktywny lead", "user@example.com")
+    create_lead(
+        client, user_headers, "Lead do usuni?cia", "pending@example.com"
+    )
+
+    pending_lead_id = get_lead_id(
+        client, user_headers, "pending@example.com"
+    )
+
+    deletion_response = client.delete(
+        f"/leads/{pending_lead_id}",
+        headers=user_headers
+    )
+    assert deletion_response.status_code == 200
 
     response = client.get("/stats", headers=user_headers)
 
@@ -1385,3 +1398,129 @@ def test_admin_can_reject_deletion_request(client, auth_headers):
     assert user_leads.status_code == 200
     assert any(lead["id"] == lead_id for lead in user_leads.json())
 
+
+
+
+# TESTY BLOKADY OPERACJI ADMINISTRACYJNYCH DLA ZWYK?EGO U?YTKOWNIKA
+
+def test_user_cannot_view_deletion_requests(client):
+    user_headers = make_headers("testuser", "user", 2)
+
+    response = client.get(
+        "/admin/deletion-requests",
+        headers=user_headers
+    )
+
+    assert response.status_code == 403
+
+
+def test_user_cannot_approve_deletion_request(client):
+    user_headers = make_headers("testuser", "user", 2)
+
+    create_response = create_lead(
+        client, user_headers, "Klient testowy", "test_approve@example.com"
+    )
+    assert create_response.status_code == 200
+
+    lead_id = get_lead_id(client, user_headers, "test_approve@example.com")
+
+    request_response = client.delete(
+        f"/leads/{lead_id}",
+        headers=user_headers
+    )
+    assert request_response.status_code == 200
+
+    response = client.post(
+        f"/admin/deletion-requests/{lead_id}/approve",
+        headers=user_headers
+    )
+
+    assert response.status_code == 403
+
+
+def test_user_cannot_reject_deletion_request(client):
+    user_headers = make_headers("testuser", "user", 2)
+
+    create_response = create_lead(
+        client, user_headers, "Klient testowy", "test_reject@example.com"
+    )
+    assert create_response.status_code == 200
+
+    lead_id = get_lead_id(client, user_headers, "test_reject@example.com")
+
+    request_response = client.delete(
+        f"/leads/{lead_id}",
+        headers=user_headers
+    )
+    assert request_response.status_code == 200
+
+    response = client.post(
+        f"/admin/deletion-requests/{lead_id}/reject",
+        headers=user_headers
+    )
+
+    assert response.status_code == 403
+
+
+def test_login_rate_limit(client):
+    """Sprawdza blokowanie sz?stej pr?by logowania w ci?gu 5 minut."""
+    dane_logowania = {
+        "username": "nieistniejacy",
+        "password": "NiepoprawneHaslo123"
+    }
+
+    for _ in range(5):
+        response = client.post("/login", json=dane_logowania)
+        assert response.status_code == 401
+
+    response = client.post("/login", json=dane_logowania)
+    assert response.status_code == 429
+
+
+def test_get_client_ip_from_forwarded_header():
+    """Sprawdza odczytywanie pierwszego adresu IP z nag??wka Render."""
+    from main import get_client_ip
+    from starlette.requests import Request
+
+    scope = {
+        "type": "http",
+        "headers": [
+            (b"x-forwarded-for", b"203.0.113.10, 10.0.0.1")
+        ],
+        "client": ("127.0.0.1", 12345),
+        "server": ("testserver", 80),
+        "method": "GET",
+        "scheme": "http",
+        "path": "/",
+        "query_string": b"",
+        "http_version": "1.1"
+    }
+
+    request = Request(scope)
+
+    assert get_client_ip(request) == "203.0.113.10"
+
+
+
+def test_password_hash_uses_bcrypt_sha256():
+    """Sprawdza nowe hashowanie i obs?ug? d?ugich hase?."""
+    from app.security import hash_password, verify_password
+
+    password = "A" * 100
+    password_hash = hash_password(password)
+
+    assert password_hash.startswith("$bcrypt-sha256$")
+    assert verify_password(password, password_hash)
+    assert not verify_password(password[:72], password_hash)
+
+
+def test_legacy_bcrypt_password_remains_valid():
+    """Sprawdza zgodno?? z has?ami zapisanymi wcze?niej jako bcrypt."""
+    from passlib.hash import bcrypt
+    from app.security import verify_password
+
+    old_password = "StareHaslo123!"
+    old_hash = bcrypt.hash(old_password)
+
+    assert verify_password(old_password, old_hash)
+    assert not verify_password("InneHaslo123!", old_hash)
